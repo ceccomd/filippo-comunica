@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="CAA Filippo">
+    <link rel="apple-touch-icon" href="https://img.icons8.com/color/180/chat.png"> ```
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>La Mia Voce - CAA</title>
+    <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600&display=swap" rel="stylesheet">
+    <style>
+        /* --- STILE BASE --- */
+        :root {
+            --primary: #4a90e2; --folder-color: #ffd93d; 
+            --bg-color: #e0f7fa; --text-color: #2c3e50; --danger: #ff4757; --action: #2ecc71;
+        }
+
+        body {
+            font-family: 'Fredoka', sans-serif;
+            background-color: var(--bg-color);
+            margin: 0; display: flex; flex-direction: column;
+            height: 100vh; user-select: none; overflow: hidden;
+        }
+
+        /* --- STRISCIA DELLA FRASE (Nascosta di default) --- */
+        #sentence-strip {
+            background: white;
+            min-height: 100px;
+            display: none; /* NASCOSTA INIZIALMENTE */
+            align-items: center;
+            padding: 5px 10px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+            z-index: 20;
+            gap: 10px;
+            border-bottom: 3px solid #eee;
+        }
+
+        #sentence-container {
+            flex: 1; display: flex; overflow-x: auto; gap: 8px; padding: 5px; align-items: center; height: 100%;
+        }
+
+        .mini-card {
+            min-width: 70px; height: 80px; border: 1px solid #ccc; border-radius: 10px;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            background: white; animation: popIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        @keyframes popIn { 0% { transform: scale(0); } 100% { transform: scale(1); } }
+        
+        .mini-card img { width: 40px; height: 40px; object-fit: contain; }
+        .mini-card span { font-size: 0.7rem; margin-top: 2px; text-align: center; width: 90%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+        .strip-btn {
+            width: 60px; height: 60px; border-radius: 50%; border: none;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 1.5rem; color: white; cursor: pointer;
+            box-shadow: 0 4px 0 rgba(0,0,0,0.2); transition: transform 0.1s; flex-shrink: 0;
+        }
+        .strip-btn:active { transform: translateY(3px); box-shadow: none; }
+        .btn-play { background-color: var(--action); margin-left: 5px; }
+        .btn-backspace { background-color: #ff9f43; width: 50px; height: 50px; font-size: 1.2rem; }
+        .btn-clear { background-color: var(--danger); width: 50px; height: 50px; font-size: 1.2rem; }
+
+        /* HEADER */
+        header {
+            background-color: #fff; padding: 15px 20px;
+            display: flex; justify-content: space-between; align-items: center;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.05); z-index: 10;
+        }
+        h1 { margin: 0; font-size: 1.5rem; color: var(--primary); }
+
+        #main-view { flex: 1; padding: 20px; overflow-y: auto; }
+
+        .grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+            gap: 15px; justify-items: center; padding-bottom: 80px;
+        }
+
+        #back-button {
+            display: none; width: 100%; background: #ff6b6b; color: white; border: none; 
+            padding: 15px; border-radius: 15px; font-size: 1.2rem; font-family: inherit; 
+            margin-bottom: 20px; box-shadow: 0 4px 0 #d64545; cursor: pointer;
+        }
+        #back-button:active { transform: translateY(4px); box-shadow: none; }
+
+        .card {
+            width: 100%; aspect-ratio: 1/1.1; display: flex; flex-direction: column;
+            align-items: center; justify-content: center; border-radius: 20px;
+            cursor: pointer; transition: transform 0.1s; position: relative;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+        }
+        .card:active { transform: scale(0.95); }
+
+        .card.category { background: var(--folder-color); border: 4px solid white; }
+        .card.category img { width: 60%; height: 60%; object-fit: contain; border-radius: 10px; background: rgba(255,255,255,0.3); }
+        .card.item { background: white; border: 2px solid #eee; }
+        .card.item img { width: 85%; height: 75%; object-fit: cover; border-radius: 15px; margin-bottom: 5px; }
+        .card span { font-size: 1.1rem; font-weight: 600; color: var(--text-color); margin-top: 5px; text-align: center; line-height: 1.1; }
+
+        /* MODALE ADMIN */
+        #admin-modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.6); backdrop-filter: blur(5px); justify-content: center; align-items: center; z-index: 2000; }
+        .modal-content { background: white; padding: 25px; border-radius: 25px; width: 90%; max-width: 500px; max-height: 85vh; overflow-y: auto; box-shadow: 0 10px 30px rgba(0,0,0,0.2); }
+        
+        input, select { width: 100%; padding: 15px; margin: 8px 0; border: 2px solid #eee; border-radius: 12px; font-size: 1rem; box-sizing: border-box; font-family: inherit; }
+        .checkbox-container { display: flex; align-items: center; margin: 15px 0; background: #f0f8ff; padding: 10px; border-radius: 10px; border: 2px dashed var(--primary); }
+        .checkbox-container input { width: 25px; height: 25px; margin-right: 10px; }
+        
+        button.admin-btn { width: 100%; padding: 15px; border-radius: 12px; border: none; font-size: 1rem; font-weight: bold; cursor: pointer; color: white; margin-top: 5px; }
+        .btn-save { background-color: #2ecc71; }
+        .btn-close { background-color: #95a5a6; margin-top: 15px; }
+        
+        #loading { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(255,255,255,0.9); z-index: 3000; justify-content: center; align-items: center; flex-direction: column; }
+        .spinner { border: 5px solid #f3f3f3; border-top: 5px solid var(--primary); border-radius: 50%; width: 50px; height: 50px; animation: spin 1s linear infinite; margin-bottom: 20px; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        .tabs { display: flex; margin-bottom: 15px; background: #f0f0f0; border-radius: 10px; padding: 5px; }
+        .tab { flex: 1; padding: 10px; text-align: center; cursor: pointer; border-radius: 8px; font-weight: 600; color: #777; }
+        .tab.active { background: white; color: var(--primary); font-weight: bold; box-shadow: 0 2px 5px rgba(0,0,0,0.05); }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+
+        .list-row { display: flex; align-items: center; justify-content: space-between; padding: 10px; border-bottom: 1px solid #eee; }
+        .list-row img { width: 45px; height: 45px; border-radius: 8px; object-fit: cover; margin-right: 10px; }
+        .btn-group { display: flex; gap: 5px; }
+        .btn-small { width: 35px; height: 35px; border: none; border-radius: 8px; cursor: pointer; font-size: 1.2rem; display: flex; align-items: center; justify-content: center; color: white; }
+        .btn-up { background-color: #3498db; }
+        .btn-down { background-color: #3498db; }
+        .btn-del { background-color: var(--danger); }
+        
+        /* Toggles Switch Style */
+        .switch-container { display: flex; align-items: center; justify-content: space-between; background: #f8f9fa; padding: 15px; border-radius: 12px; margin-bottom: 15px; }
+        .toggle-switch { position: relative; display: inline-block; width: 60px; height: 34px; }
+        .toggle-switch input { opacity: 0; width: 0; height: 0; }
+        .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #ccc; transition: .4s; border-radius: 34px; }
+        .slider:before { position: absolute; content: ""; height: 26px; width: 26px; left: 4px; bottom: 4px; background-color: white; transition: .4s; border-radius: 50%; }
+        input:checked + .slider { background-color: var(--primary); }
+        input:checked + .slider:before { transform: translateX(26px); }
+
+    </style>
+</head>
+<body>
+
+    <div id="sentence-strip">
+        <button class="strip-btn btn-clear" onclick="clearSentence()" title="Cancella Tutto">🗑️</button>
+        <div id="sentence-container">
+            <div style="color:#aaa; font-size:0.9rem; padding-left:10px;">...</div>
+        </div>
+        <button class="strip-btn btn-backspace" onclick="removeLast()" title="Cancella Ultimo">⬅️</button>
+        <button class="strip-btn btn-play" onclick="playSentence()">▶️</button>
+    </div>
+
+    <header>
+        <h1 id="header-title">Ciao Filippo! 👋</h1>
+        <div onclick="openAdminSecure()" style="cursor: pointer; font-size: 1.8rem; padding: 5px;">🔒</div>
+    </header>
+
+    <div id="main-view">
+        <button id="back-button" onclick="goHome()">⬅️ Torna Indietro</button>
+        <div id="grid-container" class="grid"></div>
+    </div>
+
+    <div id="loading"><div class="spinner"></div><div>Caricamento...</div></div>
+
+    <div id="admin-modal">
+        <div class="modal-content">
+            <h3 style="text-align: center; margin-top:0; color: var(--primary);">Area Genitori ⚙️</h3>
+            
+            <div class="tabs">
+                <div class="tab active" onclick="switchTab('add')">Aggiungi</div>
+                <div class="tab" onclick="switchTab('list')">Gestisci</div>
+                <div class="tab" onclick="switchTab('settings')">Impostazioni</div>
+            </div>
+
+            <div id="tab-add" class="tab-content active">
+                <label>1. Cartella:</label>
+                <select id="cat-select"><option value="new">➕ Nuova Cartella...</option></select>
+                <input type="text" id="new-cat-input" placeholder="Nome cartella (es. Cibo)">
+                
+                <hr style="border:0; border-top:1px solid #eee; margin: 15px 0;">
+                
+                <label>2. Foto:</label>
+                <input type="file" id="item-file" accept="image/*" style="background: #f9f9f9;">
+                
+                <div class="checkbox-container">
+                    <input type="checkbox" id="is-cover-checkbox" onchange="toggleNameInput()">
+                    <label for="is-cover-checkbox">Usa come COPERTINA?</label>
+                </div>
+
+                <div id="name-input-container">
+                    <label>3. Nome Oggetto:</label>
+                    <input type="text" id="item-name" placeholder="Es. Banana">
+                </div>
+                
+                <button class="admin-btn btn-save" onclick="saveItemToCloud()">💾 Salva</button>
+            </div>
+
+            <div id="tab-list" class="tab-content">
+                <select id="filter-cat-manage" onchange="updateAdminUI()" style="margin-bottom:15px; padding:10px;">
+                    <option value="all">-- Tutte le Categorie --</option>
+                </select>
+                <div id="items-list-container"></div>
+            </div>
+
+            <div id="tab-settings" class="tab-content">
+                <p style="color:#666; font-size:0.9em;">Adatta l'app ai progressi di Filippo.</p>
+                
+                <div class="switch-container">
+                    <div>
+                        <strong>Modalità Frase</strong><br>
+                        <span style="font-size:0.8em; color:#888">Mostra la striscia in alto per costruire frasi.</span>
+                    </div>
+                    <label class="toggle-switch">
+                        <input type="checkbox" id="setting-sentence-mode" onchange="toggleSentenceMode()">
+                        <span class="slider"></span>
+                    </label>
+                </div>
+            </div>
+
+            <button class="admin-btn btn-close" onclick="closeAdmin()">Chiudi</button>
+        </div>
+    </div>
+
+    <script>
+        const SUPABASE_URL = 'https://vxnkcuvnaddrdhtpbpcr.supabase.co';
+        const SUPABASE_KEY = 'sb_publishable_hQDiOHiwVm-LMeJpjOijqg_7p8qCXz3';
+        const ADMIN_PIN = "1234"; 
+
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+        let allCards = [];
+        let currentCategory = null;
+        let voices = [];
+        let currentSentence = [];
+        
+        // Impostazione salvata nel browser
+        let isSentenceMode = localStorage.getItem('caa_sentence_mode') === 'true';
+
+        async function init() {
+            loadVoices();
+            if (speechSynthesis.onvoiceschanged !== undefined) { speechSynthesis.onvoiceschanged = loadVoices; }
+
+            // Applica la modalità all'avvio
+            applySentenceMode();
+
+            showLoading(true);
+            await fetchCards();
+            showLoading(false);
+            renderHome();
+        }
+
+        function loadVoices() { voices = window.speechSynthesis.getVoices(); }
+
+        async function fetchCards() {
+            const { data, error } = await supabase.from('cards').select('*').order('posizione', { ascending: true });
+            if (error) console.error(error);
+            else allCards = data || [];
+            updateAdminUI();
+        }
+
+        // --- GESTIONE MODALITÀ ---
+        function toggleSentenceMode() {
+            isSentenceMode = document.getElementById('setting-sentence-mode').checked;
+            localStorage.setItem('caa_sentence_mode', isSentenceMode);
+            applySentenceMode();
+        }
+
+        function applySentenceMode() {
+            const strip = document.getElementById('sentence-strip');
+            if (isSentenceMode) {
+                strip.style.display = 'flex';
+                document.getElementById('setting-sentence-mode').checked = true;
+            } else {
+                strip.style.display = 'none';
+                document.getElementById('setting-sentence-mode').checked = false;
+                currentSentence = []; // Pulisce la frase se si spegne
+            }
+        }
+
+        // --- LOGICA CLICK CARD ---
+        function createItemCard(item) {
+            const div = document.createElement('div');
+            div.className = 'card item';
+            div.onclick = () => {
+                if (isSentenceMode) {
+                    // SE SIAMO IN MODALITÀ FRASE: Aggiunge alla striscia + Dice parola
+                    addToSentence(item);
+                    speak(item.nome); 
+                } else {
+                    // SE SIAMO IN MODALITÀ SEMPLICE: Dice solo parola
+                    speak(item.nome);
+                }
+                
+                div.style.transform = "scale(0.9)";
+                setTimeout(() => div.style.transform = "scale(1)", 150);
+            };
+            div.innerHTML = `<img src="${item.image_url}" onerror="this.src='https://via.placeholder.com/150?text=?'"><span>${item.nome}</span>`;
+            return div;
+        }
+
+        // --- GESTIONE FRASE ---
+        function addToSentence(item) {
+            currentSentence.push(item);
+            renderStrip();
+        }
+        function removeLast() { currentSentence.pop(); renderStrip(); }
+        function clearSentence() { currentSentence = []; renderStrip(); }
+
+        function renderStrip() {
+            const container = document.getElementById('sentence-container');
+            container.innerHTML = '';
+            if (currentSentence.length === 0) {
+                container.innerHTML = '<div style="color:#aaa; font-size:0.9rem; padding-left:10px;">...</div>';
+                return;
+            }
+            currentSentence.forEach(item => {
+                const div = document.createElement('div');
+                div.className = 'mini-card';
+                div.innerHTML = `<img src="${item.image_url}"><span>${item.nome}</span>`;
+                container.appendChild(div);
+            });
+            container.scrollLeft = container.scrollWidth;
+        }
+
+        function playSentence() {
+            if (currentSentence.length === 0) return;
+            const fullText = currentSentence.map(i => i.nome).join('. ');
+            speak(fullText);
+        }
+
+        // --- RENDER STANDARD ---
+        function renderHome() {
+            currentCategory = null;
+            document.getElementById('header-title').innerText = "Cosa vuoi fare? 🤔";
+            document.getElementById('back-button').style.display = 'none';
+            const grid = document.getElementById('grid-container');
+            grid.innerHTML = '';
+
+            const categories = [...new Set(allCards.map(item => item.category))];
+
+            if(categories.length === 0) {
+                grid.innerHTML = `<div style="text-align:center; width:100%; grid-column:1/-1; color:#777;"><p>Vuoto!</p><p>Usa il 🔒 per iniziare.</p></div>`;
+                return;
+            }
+
+            categories.forEach(cat => {
+                const coverItem = allCards.find(i => i.category === cat && i.nome === '_COPERTINA_');
+                const firstItem = allCards.find(i => i.category === cat && i.nome !== '_COPERTINA_');
+                const imgUrl = coverItem ? coverItem.image_url : (firstItem ? firstItem.image_url : '');
+                grid.appendChild(createFolderCard(cat, imgUrl));
+            });
+        }
+
+        function openCategory(catName) {
+            currentCategory = catName;
+            document.getElementById('header-title').innerText = catName;
+            document.getElementById('back-button').style.display = 'block';
+            const grid = document.getElementById('grid-container');
+            grid.innerHTML = '';
+            const items = allCards.filter(i => i.category === catName && i.nome !== '_COPERTINA_');
+            items.forEach(item => grid.appendChild(createItemCard(item)));
+        }
+
+        function createFolderCard(title, imgUrl) {
+            const div = document.createElement('div');
+            div.className = 'card category';
+            div.onclick = () => openCategory(title);
+            div.innerHTML = `<img src="${imgUrl}" onerror="this.src='https://via.placeholder.com/150?text=📂'"><span>${title}</span>`;
+            return div;
+        }
+
+        // --- VOCE ---
+        function speak(text) {
+            window.speechSynthesis.cancel();
+            const u = new SpeechSynthesisUtterance(text);
+            const italianVoices = voices.filter(voice => voice.lang.includes('it'));
+            if (italianVoices.length > 0) {
+                let preferredVoice = italianVoices.find(v => v.name.includes("Google")) || 
+                                     italianVoices.find(v => v.name.includes("Alice")) || 
+                                     italianVoices.find(v => v.name.includes("Premium")) ||
+                                     italianVoices[0];
+                u.voice = preferredVoice;
+            }
+            u.lang = 'it-IT'; u.rate = 0.9; u.pitch = 1.1; 
+            window.speechSynthesis.speak(u);
+        }
+
+        function goHome() { renderHome(); }
+        function openAdminSecure() {
+            const pin = prompt("🔐 PIN Genitore:");
+            if (pin === ADMIN_PIN) { document.getElementById('admin-modal').style.display = 'flex'; updateAdminUI(); }
+        }
+        function closeAdmin() { document.getElementById('admin-modal').style.display = 'none'; }
+        function showLoading(show) { document.getElementById('loading').style.display = show ? 'flex' : 'none'; }
+        
+        function toggleNameInput() {
+            const isCover = document.getElementById('is-cover-checkbox').checked;
+            document.getElementById('name-input-container').style.display = isCover ? 'none' : 'block';
+        }
+
+        async function saveItemToCloud() {
+            const catSelect = document.getElementById('cat-select');
+            const newCatInput = document.getElementById('new-cat-input');
+            const nameInput = document.getElementById('item-name');
+            const fileInput = document.getElementById('item-file');
+            const isCover = document.getElementById('is-cover-checkbox').checked;
+
+            const category = catSelect.value === 'new' ? newCatInput.value.trim() : catSelect.value;
+            const file = fileInput.files[0];
+            const nameVal = isCover ? '_COPERTINA_' : nameInput.value.trim();
+
+            if (!category || !nameVal || !file) return alert("Compila tutto!");
+
+            showLoading(true);
+            try {
+                const fileName = Date.now() + '_' + file.name.replace(/[^a-zA-Z0-9.]/g, ''); 
+                const { error: uploadError } = await supabase.storage.from('images').upload(fileName, file);
+                if (uploadError) throw uploadError;
+                const { data: publicUrlData } = supabase.storage.from('images').getPublicUrl(fileName);
+                const position = Date.now(); 
+                const { error: dbError } = await supabase.from('cards')
+                    .insert([{ nome: nameVal, category: category, image_url: publicUrlData.publicUrl, posizione: position }]);
+                if (dbError) throw dbError;
+
+                alert("Salvato! ✅");
+                nameInput.value = ''; fileInput.value = ''; 
+                document.getElementById('is-cover-checkbox').checked = false; toggleNameInput();
+                await fetchCards(); renderHome(); closeAdmin();
+            } catch (error) { alert("Errore: " + error.message); } 
+            finally { showLoading(false); }
+        }
+
+        async function moveItem(id, direction) {
+            const currentIndex = allCards.findIndex(item => item.id === id);
+            if (currentIndex === -1) return;
+            const currentItem = allCards[currentIndex];
+            let swapItem = null;
+            const sameCategoryItems = allCards.filter(i => i.category === currentItem.category);
+            const indexInCat = sameCategoryItems.findIndex(i => i.id === id);
+            if (direction === 'up' && indexInCat > 0) swapItem = sameCategoryItems[indexInCat - 1];
+            else if (direction === 'down' && indexInCat < sameCategoryItems.length - 1) swapItem = sameCategoryItems[indexInCat + 1];
+            if (!swapItem) return;
+            showLoading(true);
+            try {
+                const pos1 = currentItem.posizione; const pos2 = swapItem.posizione;
+                await supabase.from('cards').update({ posizione: pos2 }).eq('id', currentItem.id);
+                await supabase.from('cards').update({ posizione: pos1 }).eq('id', swapItem.id);
+                await fetchCards(); updateAdminUI(); renderHome();
+            } catch (err) { alert("Errore: " + err.message); } 
+            finally { showLoading(false); }
+        }
+
+        async function deleteItem(id, imageUrl) {
+            if(!confirm("Vuoi cancellare?")) return;
+            showLoading(true);
+            try {
+                if(imageUrl) {
+                    const fileName = imageUrl.split('/').pop();
+                    await supabase.storage.from('images').remove([fileName]);
+                }
+                await supabase.from('cards').delete().eq('id', id);
+                await fetchCards(); renderHome(); updateAdminUI(); 
+            } catch(err) { alert("Errore: " + err.message); } 
+            finally { showLoading(false); }
+        }
+
+        function switchTab(tabName) {
+            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+            if(tabName === 'add') {
+                document.querySelector('.tab:nth-child(1)').classList.add('active');
+                document.getElementById('tab-add').classList.add('active');
+            } else if(tabName === 'list') {
+                document.querySelector('.tab:nth-child(2)').classList.add('active');
+                document.getElementById('tab-list').classList.add('active');
+            } else {
+                document.querySelector('.tab:nth-child(3)').classList.add('active');
+                document.getElementById('tab-settings').classList.add('active');
+            }
+        }
+
+        function updateAdminUI() {
+            const sel = document.getElementById('cat-select');
+            const cats = [...new Set(allCards.map(i => i.category))];
+            sel.innerHTML = '<option value="new">➕ Nuova Cartella...</option>';
+            cats.forEach(c => sel.innerHTML += `<option value="${c}">${c}</option>`);
+            
+            const filterSel = document.getElementById('filter-cat-manage');
+            const currentFilter = filterSel.value;
+            filterSel.innerHTML = '<option value="all">-- Tutte le Categorie --</option>';
+            cats.forEach(c => {
+                const selected = c === currentFilter ? 'selected' : '';
+                filterSel.innerHTML += `<option value="${c}" ${selected}>${c}</option>`;
+            });
+
+            const input = document.getElementById('new-cat-input');
+            const handleVis = () => input.style.display = sel.value === 'new' ? 'block' : 'none';
+            sel.onchange = handleVis; handleVis();
+
+            const listContainer = document.getElementById('items-list-container');
+            listContainer.innerHTML = '';
+            let itemsToShow = allCards;
+            if (filterSel.value !== 'all') { itemsToShow = allCards.filter(i => i.category === filterSel.value); }
+
+            if(itemsToShow.length === 0) {
+                listContainer.innerHTML = "<p style='text-align:center; color:#999;'>Nessun oggetto.</p>";
+            } else {
+                itemsToShow.forEach(item => {
+                    const isCover = item.nome === '_COPERTINA_';
+                    const displayName = isCover ? '🖼️ [COPERTINA]' : item.nome;
+                    const row = document.createElement('div');
+                    row.className = 'list-row';
+                    if(isCover) row.style.backgroundColor = '#fff8e1'; 
+
+                    row.innerHTML = `
+                        <div style="display:flex; align-items:center;">
+                            <img src="${item.image_url}">
+                            <div>
+                                <div style="font-weight:bold">${displayName}</div>
+                                <div style="font-size:0.8em; color:#888">📂 ${item.category}</div>
+                            </div>
+                        </div>
+                        <div class="btn-group">
+                            <button class="btn-small btn-up" onclick="moveItem(${item.id}, 'up')">⬆️</button>
+                            <button class="btn-small btn-down" onclick="moveItem(${item.id}, 'down')">⬇️</button>
+                            <button class="btn-small btn-del" onclick="deleteItem(${item.id}, '${item.image_url}')">🗑️</button>
+                        </div>
+                    `;
+                    listContainer.appendChild(row);
+                });
+            }
+        }
+
+        init();
+    </script>
+</body>
+</html>
